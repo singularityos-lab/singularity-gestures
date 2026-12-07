@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include <gtk/gtk.h>
+#include <sit/sit.h>
 
 #include "control/hand_controller.hpp"
 #include "control/toy_controller.hpp"
@@ -21,13 +21,13 @@ public:
 private:
     struct OverlayWindow {
         OverlayApplication *owner = nullptr;
-        GtkWindow *window = nullptr;
-        GtkWidget *area = nullptr;
+        SitWindow *window = nullptr;
+        SitWidget *area = nullptr;
         GdkRectangle monitor {};
     };
 
     std::string runtime_dir_;
-    GtkApplication *application_ = nullptr;
+    SitApplication *application_ = nullptr;
     std::unique_ptr<HandController> controller_;
     std::vector<std::unique_ptr<OverlayWindow>> windows_;
     GdkRectangle desktop_ {};
@@ -68,12 +68,12 @@ private:
                                     guint removed,
                                     guint added,
                                     void *data);
-    static void on_draw(GtkDrawingArea *area,
+    static void on_draw(SitDrawingArea *area,
                         cairo_t *cr,
                         int width,
                         int height,
                         void *data);
-    static void on_realize(GtkWidget *widget, void *data);
+    static void on_realize(SitWidget *widget, void *data);
 };
 
 } // namespace sg::control

@@ -35,9 +35,8 @@ gst_video_dep = dependency('gstreamer-video-1.0')
 cairo_dep = dependency('cairo')
 pango_dep = dependency('pangocairo')
 x11_dep = dependency('x11')
-gtk_dep = dependency('gtk4')
+gtk_dep = dependency('sit-1')
 gio_dep = dependency('gio-2.0')
-layer_shell_dep = dependency('gtk4-layer-shell-0')
 wayland_dep = dependency('wayland-client')
 xkbcommon_dep = dependency('xkbcommon')
 threads_dep = dependency('threads')
@@ -163,7 +162,6 @@ executable(
   cpp_args: runtime_args,
   dependencies: [
     gesture_dep,
-    layer_shell_dep,
     gtk_dep,
     gio_dep,
     wayland_dep,

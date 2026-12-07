@@ -5,7 +5,7 @@
 #include <chrono>
 #include <cmath>
 
-#include <gtk4-layer-shell.h>
+#include <sit/sit.h>
 #include <pango/pangocairo.h>
 
 namespace sg::control {
@@ -212,7 +212,7 @@ void draw_shell_surface(cairo_t *cr,
 
 OverlayApplication::OverlayApplication(std::string runtime_dir)
     : runtime_dir_(std::move(runtime_dir)) {
-    application_ = gtk_application_new(
+    application_ = sit_application_new(
         "dev.sinty.HandControl",
         static_cast<GApplicationFlags>(G_APPLICATION_HANDLES_COMMAND_LINE));
     g_signal_connect(application_, "activate",
@@ -319,45 +319,45 @@ void OverlayApplication::create_windows() {
         auto item = std::make_unique<OverlayWindow>();
         item->owner = this;
         item->monitor = geometry;
-        item->window = GTK_WINDOW(gtk_application_window_new(application_));
-        gtk_window_set_decorated(item->window, false);
-        gtk_widget_add_css_class(GTK_WIDGET(item->window), "hand-control-overlay");
-        gtk_layer_init_for_window(item->window);
-        gtk_layer_set_namespace(item->window, "singularity-hand-control");
-        gtk_layer_set_layer(item->window, GTK_LAYER_SHELL_LAYER_OVERLAY);
-        gtk_layer_set_monitor(item->window, monitor);
-        gtk_layer_set_exclusive_zone(item->window, -1);
-        gtk_layer_set_keyboard_mode(item->window,
-                                    GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
-        for (int edge = 0; edge < GTK_LAYER_SHELL_EDGE_ENTRY_NUMBER; ++edge) {
-            gtk_layer_set_anchor(item->window,
-                static_cast<GtkLayerShellEdge>(edge), true);
+        item->window = SIT_WINDOW(sit_application_window_new(application_));
+        sit_window_set_decorated(item->window, false);
+        sit_widget_add_css_class(SIT_WIDGET(item->window), "hand-control-overlay");
+        sit_layer_init_for_window(item->window);
+        sit_layer_set_namespace(item->window, "singularity-hand-control");
+        sit_layer_set_layer(item->window, SIT_LAYER_SHELL_LAYER_OVERLAY);
+        sit_layer_set_monitor(item->window, monitor);
+        sit_layer_set_exclusive_zone(item->window, -1);
+        sit_layer_set_keyboard_mode(item->window,
+                                    SIT_LAYER_SHELL_KEYBOARD_MODE_NONE);
+        for (int edge = 0; edge < SIT_LAYER_SHELL_EDGE_ENTRY_NUMBER; ++edge) {
+            sit_layer_set_anchor(item->window,
+                static_cast<SitLayerShellEdge>(edge), true);
         }
-        item->area = gtk_drawing_area_new();
-        gtk_widget_set_hexpand(item->area, true);
-        gtk_widget_set_vexpand(item->area, true);
-        gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(item->area),
+        item->area = sit_drawing_area_new();
+        sit_widget_set_hexpand(item->area, true);
+        sit_widget_set_vexpand(item->area, true);
+        sit_drawing_area_set_draw_func(SIT_DRAWING_AREA(item->area),
                                        on_draw, item.get(), nullptr);
-        gtk_window_set_child(item->window, item->area);
+        sit_window_set_child(item->window, item->area);
         g_signal_connect(item->window, "realize",
                          G_CALLBACK(on_realize), item.get());
-        gtk_window_present(item->window);
+        sit_window_present(item->window);
         windows_.push_back(std::move(item));
         g_object_unref(monitor);
     }
 
-    GtkCssProvider *provider = gtk_css_provider_new();
-    gtk_css_provider_load_from_string(
+    SitCssProvider *provider = sit_css_provider_new();
+    sit_css_provider_load_from_string(
         provider, ".hand-control-overlay { background: transparent; }");
-    gtk_style_context_add_provider_for_display(
-        display, GTK_STYLE_PROVIDER(provider),
-        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    sit_style_context_add_provider_for_display(
+        display, SIT_STYLE_PROVIDER(provider),
+        SIT_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(provider);
 }
 
 void OverlayApplication::destroy_windows() {
     for (auto &item : windows_) {
-        gtk_window_destroy(item->window);
+        sit_window_destroy(item->window);
     }
     windows_.clear();
 }
@@ -380,7 +380,7 @@ void OverlayApplication::tick() {
         schedule_screenshot(state);
     }
     for (const auto &item : windows_) {
-        gtk_widget_queue_draw(item->area);
+        sit_widget_queue_draw(item->area);
     }
 }
 
@@ -403,7 +403,7 @@ void OverlayApplication::schedule_screenshot(
         static_cast<int>((bottom - top) * desktop_.height));
 
     for (const auto &item : windows_) {
-        gtk_widget_set_visible(GTK_WIDGET(item->window), false);
+        sit_widget_set_visible(SIT_WIDGET(item->window), false);
     }
     if (capture_timeout_) {
         g_source_remove(capture_timeout_);
@@ -444,7 +444,7 @@ void OverlayApplication::capture_screenshot() {
 
 void OverlayApplication::show_overlays() {
     for (const auto &item : windows_) {
-        gtk_window_present(item->window);
+        sit_window_present(item->window);
     }
 }
 
@@ -849,17 +849,17 @@ void OverlayApplication::on_monitors_changed(
 }
 
 void OverlayApplication::on_draw(
-    GtkDrawingArea *, cairo_t *cr, int width, int height, void *data) {
+    SitDrawingArea *, cairo_t *cr, int width, int height, void *data) {
     auto *window = static_cast<OverlayWindow *>(data);
     window->owner->draw(*window, cr, width, height);
 }
 
-void OverlayApplication::on_realize(GtkWidget *widget, void *) {
-    GtkNative *native = gtk_widget_get_native(widget);
+void OverlayApplication::on_realize(SitWidget *widget, void *) {
+    SitNative *native = sit_widget_get_native(widget);
     if (!native) {
         return;
     }
-    GdkSurface *surface = gtk_native_get_surface(native);
+    GdkSurface *surface = sit_native_get_surface(native);
     cairo_region_t *empty = cairo_region_create();
     gdk_surface_set_input_region(surface, empty);
     cairo_region_destroy(empty);
