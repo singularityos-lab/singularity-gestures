@@ -23,14 +23,14 @@ private:
         OverlayApplication *owner = nullptr;
         SitWindow *window = nullptr;
         SitWidget *area = nullptr;
-        GdkRectangle monitor {};
+        SitRectangle monitor {};
     };
 
     std::string runtime_dir_;
     SitApplication *application_ = nullptr;
     std::unique_ptr<HandController> controller_;
     std::vector<std::unique_ptr<OverlayWindow>> windows_;
-    GdkRectangle desktop_ {};
+    SitRectangle desktop_ {};
     guint tick_source_ = 0;
     guint capture_timeout_ = 0;
     guint show_timeout_ = 0;

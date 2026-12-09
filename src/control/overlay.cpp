@@ -74,7 +74,7 @@ void draw_text(cairo_t *cr,
                double y,
                int size,
                bool bold,
-               const GdkRGBA &color,
+               const SitRGBA &color,
                double alpha = 1.0) {
     PangoLayout *layout = pango_cairo_create_layout(cr);
     pango_layout_set_text(layout, text.c_str(), -1);
@@ -93,10 +93,10 @@ void draw_text(cairo_t *cr,
 }
 
 struct ShellPalette {
-    GdkRGBA surface;
-    GdkRGBA text;
-    GdkRGBA accent;
-    GdkRGBA destructive;
+    SitRGBA surface;
+    SitRGBA text;
+    SitRGBA accent;
+    SitRGBA destructive;
 };
 
 GSettings *desktop_settings() {
@@ -117,9 +117,9 @@ GSettings *desktop_settings() {
     return settings;
 }
 
-GdkRGBA parse_color(const char *value, const GdkRGBA &fallback) {
-    GdkRGBA color {};
-    return value && gdk_rgba_parse(&color, value) ? color : fallback;
+SitRGBA parse_color(const char *value, const SitRGBA &fallback) {
+    SitRGBA color {};
+    return value && sit_rgba_parse(&color, value) ? color : fallback;
 }
 
 ShellPalette shell_palette() {
@@ -155,12 +155,12 @@ ShellPalette shell_palette() {
     const bool dark = g_strcmp0(mode, "light") != 0;
     g_free(mode);
     palette.surface = dark
-        ? GdkRGBA {30.0 / 255.0, 30.0 / 255.0, 30.0 / 255.0, 0.70}
-        : GdkRGBA {245.0 / 255.0, 245.0 / 255.0,
+        ? SitRGBA {30.0 / 255.0, 30.0 / 255.0, 30.0 / 255.0, 0.70}
+        : SitRGBA {245.0 / 255.0, 245.0 / 255.0,
                    245.0 / 255.0, 0.85};
     palette.text = dark
-        ? GdkRGBA {1.0, 1.0, 1.0, 1.0}
-        : GdkRGBA {26.0 / 255.0, 26.0 / 255.0,
+        ? SitRGBA {1.0, 1.0, 1.0, 1.0}
+        : SitRGBA {26.0 / 255.0, 26.0 / 255.0,
                    26.0 / 255.0, 1.0};
     palette.destructive = dark
         ? parse_color("#ff3b30", {})
@@ -187,7 +187,7 @@ ShellPalette shell_palette() {
     return palette;
 }
 
-void set_source(cairo_t *cr, const GdkRGBA &color, double alpha = 1.0) {
+void set_source(cairo_t *cr, const SitRGBA &color, double alpha = 1.0) {
     cairo_set_source_rgba(cr, color.red, color.green, color.blue,
                           color.alpha * alpha);
 }
@@ -199,7 +199,7 @@ void draw_shell_surface(cairo_t *cr,
                         double width,
                         double height,
                         double radius,
-                        const GdkRGBA &border) {
+                        const SitRGBA &border) {
     rounded_rectangle(cr, x, y, width, height, radius);
     set_source(cr, palette.surface);
     cairo_fill_preserve(cr);
@@ -232,9 +232,9 @@ OverlayApplication::~OverlayApplication() {
         g_source_remove(show_timeout_);
     }
     if (monitor_handler_) {
-        GdkDisplay *display = gdk_display_get_default();
+        SitDisplay *display = sit_display_get_default();
         if (display) {
-            GListModel *monitors = gdk_display_get_monitors(display);
+            GListModel *monitors = sit_display_get_monitors(display);
             g_signal_handler_disconnect(monitors, monitor_handler_);
         }
     }
@@ -259,9 +259,9 @@ void OverlayApplication::activate() {
     }
     tick_source_ = g_timeout_add(16, on_tick, this);
 
-    GdkDisplay *display = gdk_display_get_default();
+    SitDisplay *display = sit_display_get_default();
     if (display) {
-        GListModel *monitors = gdk_display_get_monitors(display);
+        GListModel *monitors = sit_display_get_monitors(display);
         monitor_handler_ = g_signal_connect(monitors, "items-changed",
                                             G_CALLBACK(on_monitors_changed), this);
     }
@@ -292,17 +292,17 @@ int OverlayApplication::command_line(
 void OverlayApplication::create_windows() {
     destroy_windows();
     desktop_ = {0, 0, 1, 1};
-    GdkDisplay *display = gdk_display_get_default();
+    SitDisplay *display = sit_display_get_default();
     if (!display) {
         return;
     }
-    GListModel *monitors = gdk_display_get_monitors(display);
+    GListModel *monitors = sit_display_get_monitors(display);
     const guint count = g_list_model_get_n_items(monitors);
     bool first = true;
     for (guint i = 0; i < count; ++i) {
-        GdkMonitor *monitor = GDK_MONITOR(g_list_model_get_item(monitors, i));
-        GdkRectangle geometry {};
-        gdk_monitor_get_geometry(monitor, &geometry);
+        SitMonitor *monitor = SIT_MONITOR(g_list_model_get_item(monitors, i));
+        SitRectangle geometry {};
+        sit_monitor_get_geometry(monitor, &geometry);
         if (first) {
             desktop_ = geometry;
             first = false;
@@ -859,9 +859,9 @@ void OverlayApplication::on_realize(SitWidget *widget, void *) {
     if (!native) {
         return;
     }
-    GdkSurface *surface = sit_native_get_surface(native);
+    SitSurface *surface = sit_native_get_surface(native);
     cairo_region_t *empty = cairo_region_create();
-    gdk_surface_set_input_region(surface, empty);
+    sit_surface_set_input_region(surface, empty);
     cairo_region_destroy(empty);
 }
 
