@@ -27,14 +27,12 @@ endforeach
 cc = meson.get_compiler('cpp')
 
 sdl_dep = dependency('sdl2')
-gl_dep = dependency('gl')
-glu_dep = dependency('glu')
+gles_dep = dependency('glesv2')
 gst_dep = dependency('gstreamer-1.0')
 gst_app_dep = dependency('gstreamer-app-1.0')
 gst_video_dep = dependency('gstreamer-video-1.0')
 cairo_dep = dependency('cairo')
 pango_dep = dependency('pangocairo')
-x11_dep = dependency('x11')
 gtk_dep = dependency('sit-1')
 gio_dep = dependency('gio-2.0')
 wayland_dep = dependency('wayland-client')
@@ -76,6 +74,7 @@ executable(
   'singularity-gesture-lab',
   files(
     'src/lab/camera.cpp',
+    'src/lab/immediate.cpp',
     'src/lab/lab.cpp',
     'src/lab/main.cpp',
     'src/lab/renderer.cpp',
@@ -85,14 +84,12 @@ executable(
   dependencies: [
     gesture_dep,
     sdl_dep,
-    gl_dep,
-    glu_dep,
+    gles_dep,
     gst_dep,
     gst_app_dep,
     gst_video_dep,
     cairo_dep,
     pango_dep,
-    x11_dep,
     threads_dep,
   ],
   install: true,

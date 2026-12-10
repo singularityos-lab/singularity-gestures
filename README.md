@@ -14,7 +14,7 @@ and the `singularity-gesture-lab` calibration client.
 ## Requirements
 
 - Meson >= 1.2 and a C++20 compiler
-- SDL2, OpenGL, GStreamer, Cairo, Pango and X11 for the calibration client
+- SDL2 with OpenGL ES 2, GStreamer, Cairo and Pango for the calibration client
 - GTK4, gtk4-layer-shell, Wayland and xkbcommon for desktop control
 
 The tracking runtime is downloaded separately and kept outside Git. It uses

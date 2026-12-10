@@ -1,15 +1,15 @@
 #include "lab/renderer.hpp"
 
+#include "lab/immediate.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <string>
 
-#include <GL/gl.h>
-#include <GL/glu.h>
-#include <X11/Xlib.h>
+#include <GLES2/gl2.h>
 #include <cairo/cairo.h>
 #include <pango/pangocairo.h>
-#include <SDL_syswm.h>
 
 namespace sg::lab {
 
@@ -34,68 +34,43 @@ bool gaze_pointer_visible(const RenderState &state) {
     return state.eye_control.enabled;
 }
 
-bool set_x11_geometry(SDL_Window *window,
-                      bool override_redirect,
-                      int x,
-                      int y,
-                      int width,
-                      int height) {
-    SDL_SysWMinfo info {};
-    SDL_VERSION(&info.version);
-    if (!SDL_GetWindowWMInfo(window, &info) ||
-        info.subsystem != SDL_SYSWM_X11) {
-        return false;
-    }
-    XSetWindowAttributes attributes {};
-    attributes.override_redirect = override_redirect ? True : False;
-    XUnmapWindow(info.info.x11.display, info.info.x11.window);
-    XChangeWindowAttributes(info.info.x11.display,
-                            info.info.x11.window,
-                            CWOverrideRedirect,
-                            &attributes);
-    XMoveResizeWindow(info.info.x11.display,
-                      info.info.x11.window,
-                      x,
-                      y,
-                      static_cast<unsigned int>(width),
-                      static_cast<unsigned int>(height));
-    XMapRaised(info.info.x11.display, info.info.x11.window);
-    XSync(info.info.x11.display, False);
-    SDL_PumpEvents();
-    return true;
+bool windows_can_be_placed() {
+    const char *driver = SDL_GetCurrentVideoDriver();
+    return driver != nullptr && std::string(driver) != "wayland";
 }
 
 void begin_overlay(int width, int height) {
     glDisable(GL_DEPTH_TEST);
-    glMatrixMode(GL_PROJECTION);
-    glLoadIdentity();
-    glOrtho(0.0, width, height, 0.0, -1.0, 1.0);
-    glMatrixMode(GL_MODELVIEW);
-    glLoadIdentity();
+    im::ortho(0.0f,
+              static_cast<float>(width),
+              static_cast<float>(height),
+              0.0f,
+              -1.0f,
+              1.0f);
 }
 
 void circle(float x, float y, float radius, float r, float g, float b, float a) {
-    glColor4f(r, g, b, a);
-    glBegin(GL_TRIANGLE_FAN);
-    glVertex2f(x, y);
+    im::color(r, g, b, a);
+    im::begin(im::Primitive::TriangleFan);
+    im::vertex(x, y);
     for (int i = 0; i <= 28; ++i) {
         const float angle = static_cast<float>(i) * 2.0f * static_cast<float>(M_PI) / 28.0f;
-        glVertex2f(x + std::cos(angle) * radius,
+        im::vertex(x + std::cos(angle) * radius,
                    y + std::sin(angle) * radius);
     }
-    glEnd();
+    im::end();
 }
 
 void ring(float x, float y, float radius, float r, float g, float b, float a) {
-    glColor4f(r, g, b, a);
+    im::color(r, g, b, a);
     glLineWidth(2.0f);
-    glBegin(GL_LINE_LOOP);
+    im::begin(im::Primitive::LineLoop);
     for (int i = 0; i < 36; ++i) {
         const float angle = static_cast<float>(i) * 2.0f * static_cast<float>(M_PI) / 36.0f;
-        glVertex2f(x + std::cos(angle) * radius,
+        im::vertex(x + std::cos(angle) * radius,
                    y + std::sin(angle) * radius);
     }
-    glEnd();
+    im::end();
 }
 
 void progress_ring(float x,
@@ -107,16 +82,16 @@ void progress_ring(float x,
                    float blue,
                    float alpha) {
     const int segments = std::max(2, static_cast<int>(48 * progress));
-    glColor4f(red, green, blue, alpha);
+    im::color(red, green, blue, alpha);
     glLineWidth(5.0f);
-    glBegin(GL_LINE_STRIP);
+    im::begin(im::Primitive::LineStrip);
     for (int i = 0; i <= segments; ++i) {
         const float angle = -static_cast<float>(M_PI_2) +
             static_cast<float>(i) * 2.0f * static_cast<float>(M_PI) / 48.0f;
-        glVertex2f(x + std::cos(angle) * radius,
+        im::vertex(x + std::cos(angle) * radius,
                    y + std::sin(angle) * radius);
     }
-    glEnd();
+    im::end();
 }
 
 void rounded_rectangle(cairo_t *cr,
@@ -161,43 +136,43 @@ void text(cairo_t *cr,
 }
 
 void solid_cube(float half_size, float alpha) {
-    glBegin(GL_QUADS);
-    glColor4f(0.20f, 0.57f, 0.91f, alpha);
-    glVertex3f(-half_size, -half_size, half_size);
-    glVertex3f(half_size, -half_size, half_size);
-    glVertex3f(half_size, half_size, half_size);
-    glVertex3f(-half_size, half_size, half_size);
+    im::begin(im::Primitive::Quads);
+    im::color(0.20f, 0.57f, 0.91f, alpha);
+    im::vertex(-half_size, -half_size, half_size);
+    im::vertex(half_size, -half_size, half_size);
+    im::vertex(half_size, half_size, half_size);
+    im::vertex(-half_size, half_size, half_size);
 
-    glColor4f(0.08f, 0.29f, 0.66f, alpha);
-    glVertex3f(half_size, -half_size, -half_size);
-    glVertex3f(-half_size, -half_size, -half_size);
-    glVertex3f(-half_size, half_size, -half_size);
-    glVertex3f(half_size, half_size, -half_size);
+    im::color(0.08f, 0.29f, 0.66f, alpha);
+    im::vertex(half_size, -half_size, -half_size);
+    im::vertex(-half_size, -half_size, -half_size);
+    im::vertex(-half_size, half_size, -half_size);
+    im::vertex(half_size, half_size, -half_size);
 
-    glColor4f(0.11f, 0.39f, 0.76f, alpha);
-    glVertex3f(-half_size, -half_size, -half_size);
-    glVertex3f(-half_size, -half_size, half_size);
-    glVertex3f(-half_size, half_size, half_size);
-    glVertex3f(-half_size, half_size, -half_size);
+    im::color(0.11f, 0.39f, 0.76f, alpha);
+    im::vertex(-half_size, -half_size, -half_size);
+    im::vertex(-half_size, -half_size, half_size);
+    im::vertex(-half_size, half_size, half_size);
+    im::vertex(-half_size, half_size, -half_size);
 
-    glColor4f(0.31f, 0.69f, 0.96f, alpha);
-    glVertex3f(half_size, -half_size, half_size);
-    glVertex3f(half_size, -half_size, -half_size);
-    glVertex3f(half_size, half_size, -half_size);
-    glVertex3f(half_size, half_size, half_size);
+    im::color(0.31f, 0.69f, 0.96f, alpha);
+    im::vertex(half_size, -half_size, half_size);
+    im::vertex(half_size, -half_size, -half_size);
+    im::vertex(half_size, half_size, -half_size);
+    im::vertex(half_size, half_size, half_size);
 
-    glColor4f(0.42f, 0.76f, 0.98f, alpha);
-    glVertex3f(-half_size, half_size, half_size);
-    glVertex3f(half_size, half_size, half_size);
-    glVertex3f(half_size, half_size, -half_size);
-    glVertex3f(-half_size, half_size, -half_size);
+    im::color(0.42f, 0.76f, 0.98f, alpha);
+    im::vertex(-half_size, half_size, half_size);
+    im::vertex(half_size, half_size, half_size);
+    im::vertex(half_size, half_size, -half_size);
+    im::vertex(-half_size, half_size, -half_size);
 
-    glColor4f(0.05f, 0.20f, 0.52f, alpha);
-    glVertex3f(-half_size, -half_size, -half_size);
-    glVertex3f(half_size, -half_size, -half_size);
-    glVertex3f(half_size, -half_size, half_size);
-    glVertex3f(-half_size, -half_size, half_size);
-    glEnd();
+    im::color(0.05f, 0.20f, 0.52f, alpha);
+    im::vertex(-half_size, -half_size, -half_size);
+    im::vertex(half_size, -half_size, -half_size);
+    im::vertex(half_size, -half_size, half_size);
+    im::vertex(-half_size, -half_size, half_size);
+    im::end();
 }
 
 } // namespace
@@ -209,6 +184,7 @@ Renderer::~Renderer() {
         cairo_surface_destroy(hud_surface_);
     }
     if (context_) {
+        im::shutdown();
         SDL_GL_DeleteContext(context_);
     }
     if (window_) {
@@ -218,14 +194,16 @@ Renderer::~Renderer() {
 }
 
 bool Renderer::initialize() {
+    SDL_SetHint(SDL_HINT_VIDEODRIVER, "wayland,x11");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_TIMER) != 0) {
         error_ = SDL_GetError();
         return false;
     }
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
 
     window_ = SDL_CreateWindow(
         "Singularity Gesture Lab",
@@ -247,12 +225,13 @@ bool Renderer::initialize() {
     SDL_GL_GetDrawableSize(window_, &width_, &height_);
     display_count_ = std::max(SDL_GetNumVideoDisplays(), 1);
 
+    if (!im::initialize(error_)) {
+        return false;
+    }
     glGenTextures(1, &camera_texture_);
     glGenTextures(1, &hud_texture_);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glEnable(GL_LINE_SMOOTH);
-    glEnable(GL_POINT_SMOOTH);
     create_hud_surface();
     return true;
 }
@@ -344,10 +323,15 @@ void Renderer::set_fullscreen(bool fullscreen) {
             span.w = right - span.x;
             span.h = bottom - span.y;
         }
-        SDL_SetWindowFullscreen(window_, 0);
-        SDL_SetWindowBordered(window_, SDL_FALSE);
+        if (!windows_can_be_placed() || displays < 2 || !has_span) {
+            SDL_SetWindowFullscreen(window_, SDL_WINDOW_FULLSCREEN_DESKTOP);
+            has_span = false;
+        } else {
+            SDL_SetWindowFullscreen(window_, 0);
+            SDL_SetWindowBordered(window_, SDL_FALSE);
+            SDL_SetWindowAlwaysOnTop(window_, SDL_TRUE);
+        }
         if (has_span) {
-            set_x11_geometry(window_, true, span.x, span.y, span.w, span.h);
             SDL_SetWindowSize(window_, span.w, span.h);
             SDL_SetWindowPosition(window_, span.x, span.y);
             SDL_Log("Spanning %d displays at %dx%d%+d%+d",
@@ -361,14 +345,10 @@ void Renderer::set_fullscreen(bool fullscreen) {
         spanned_ = true;
     } else {
         SDL_SetWindowFullscreen(window_, 0);
+        SDL_SetWindowAlwaysOnTop(window_, SDL_FALSE);
         SDL_SetWindowBordered(window_, SDL_TRUE);
-        if (!set_x11_geometry(window_,
-                              false,
-                              windowed_x_,
-                              windowed_y_,
-                              windowed_width_,
-                              windowed_height_)) {
-            SDL_SetWindowSize(window_, windowed_width_, windowed_height_);
+        SDL_SetWindowSize(window_, windowed_width_, windowed_height_);
+        if (windows_can_be_placed()) {
             SDL_SetWindowPosition(window_, windowed_x_, windowed_y_);
         }
         spanned_ = false;
@@ -395,13 +375,15 @@ void Renderer::create_hud_surface() {
     glBindTexture(GL_TEXTURE_2D, hud_texture_);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D,
                  0,
                  GL_RGBA,
                  width_,
                  height_,
                  0,
-                 GL_BGRA,
+                 GL_RGBA,
                  GL_UNSIGNED_BYTE,
                  nullptr);
 }
@@ -479,9 +461,8 @@ void Renderer::draw_camera() const {
         return;
     }
     begin_overlay(width_, height_);
-    glEnable(GL_TEXTURE_2D);
-    glBindTexture(GL_TEXTURE_2D, camera_texture_);
-    glColor4f(0.72f, 0.76f, 0.84f, 0.32f);
+    im::use_texture(camera_texture_, im::TextureOrder::Rgba);
+    im::color(0.72f, 0.76f, 0.84f, 0.32f);
 
     const float camera_aspect = static_cast<float>(camera_width_) / camera_height_;
     const float draw_width = std::min(static_cast<float>(width_),
@@ -489,22 +470,22 @@ void Renderer::draw_camera() const {
     const float draw_height = draw_width / camera_aspect;
     const float left = (width_ - draw_width) * 0.5f;
     const float top = (height_ - draw_height) * 0.5f;
-    glBegin(GL_QUADS);
-    glTexCoord2f(0.0f, 0.0f); glVertex2f(left, top);
-    glTexCoord2f(1.0f, 0.0f); glVertex2f(left + draw_width, top);
-    glTexCoord2f(1.0f, 1.0f); glVertex2f(left + draw_width, top + draw_height);
-    glTexCoord2f(0.0f, 1.0f); glVertex2f(left, top + draw_height);
-    glEnd();
-    glDisable(GL_TEXTURE_2D);
+    im::begin(im::Primitive::Quads);
+    im::tex_coord(0.0f, 0.0f); im::vertex(left, top);
+    im::tex_coord(1.0f, 0.0f); im::vertex(left + draw_width, top);
+    im::tex_coord(1.0f, 1.0f); im::vertex(left + draw_width, top + draw_height);
+    im::tex_coord(0.0f, 1.0f); im::vertex(left, top + draw_height);
+    im::end();
+    im::clear_texture();
 
-    glColor4f(0.012f, 0.017f, 0.030f, 0.56f);
-    glBegin(GL_QUADS);
-    glVertex2f(0.0f, 0.0f);
-    glVertex2f(static_cast<float>(width_), 0.0f);
-    glColor4f(0.012f, 0.017f, 0.030f, 0.78f);
-    glVertex2f(static_cast<float>(width_), static_cast<float>(height_));
-    glVertex2f(0.0f, static_cast<float>(height_));
-    glEnd();
+    im::color(0.012f, 0.017f, 0.030f, 0.56f);
+    im::begin(im::Primitive::Quads);
+    im::vertex(0.0f, 0.0f);
+    im::vertex(static_cast<float>(width_), 0.0f);
+    im::color(0.012f, 0.017f, 0.030f, 0.78f);
+    im::vertex(static_cast<float>(width_), static_cast<float>(height_));
+    im::vertex(0.0f, static_cast<float>(height_));
+    im::end();
 }
 
 void Renderer::draw_gaze(const RenderState &state) const {
@@ -599,25 +580,25 @@ void Renderer::draw_gaze(const RenderState &state) const {
 
     const float gaze_x = frame.screen.x * width_;
     const float gaze_y = frame.screen.y * height_;
-    glColor4f(0.42f, 0.84f, 1.0f, 0.16f);
+    im::color(0.42f, 0.84f, 1.0f, 0.16f);
     glLineWidth(1.5f);
-    glBegin(GL_LINES);
-    glVertex2f(sensor_x, sensor_y);
-    glVertex2f(gaze_x, gaze_y);
-    glEnd();
+    im::begin(im::Primitive::Lines);
+    im::vertex(sensor_x, sensor_y);
+    im::vertex(gaze_x, gaze_y);
+    im::end();
 
     if (gaze_trail_.size() > 1) {
         glLineWidth(2.5f);
-        glBegin(GL_LINE_STRIP);
+        im::begin(im::Primitive::LineStrip);
         size_t index = 0;
         for (const auto &point : gaze_trail_) {
             const float trail_alpha = 0.04f +
                 0.34f * static_cast<float>(index + 1) / gaze_trail_.size();
-            glColor4f(0.45f, 0.86f, 1.0f, trail_alpha);
-            glVertex2f(point.x * width_, point.y * height_);
+            im::color(0.45f, 0.86f, 1.0f, trail_alpha);
+            im::vertex(point.x * width_, point.y * height_);
             ++index;
         }
-        glEnd();
+        im::end();
     }
     circle(gaze_x, gaze_y, 7.0f, 0.54f, 0.91f, 1.0f, 1.0f);
     ring(gaze_x, gaze_y, 20.0f, 0.54f, 0.91f, 1.0f, 0.94f);
@@ -638,37 +619,33 @@ void Renderer::draw_gaze(const RenderState &state) const {
 void Renderer::draw_scene(const CubeState &cube) const {
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
-    glMatrixMode(GL_PROJECTION);
-    glLoadIdentity();
-    gluPerspective(42.0, static_cast<double>(width_) / height_, 0.1, 30.0);
-    glMatrixMode(GL_MODELVIEW);
-    glLoadIdentity();
-    gluLookAt(0.0, 0.0, 4.8, 0.0, -0.1, 0.0, 0.0, 1.0, 0.0);
+    im::perspective(42.0f, static_cast<float>(width_) / height_, 0.1f, 30.0f);
+    im::look_at(0.0f, 0.0f, 4.8f, 0.0f, -0.1f, 0.0f, 0.0f, 1.0f, 0.0f);
 
     glLineWidth(1.0f);
-    glBegin(GL_LINES);
+    im::begin(im::Primitive::Lines);
     for (int i = -8; i <= 8; ++i) {
         const float alpha = i == 0 ? 0.30f : 0.10f;
-        glColor4f(0.32f, 0.67f, 0.94f, alpha);
-        glVertex3f(i * 0.5f, -1.65f, -4.0f);
-        glVertex3f(i * 0.5f, -1.65f, 2.0f);
-        glVertex3f(-4.0f, -1.65f, i * 0.5f);
-        glVertex3f(4.0f, -1.65f, i * 0.5f);
+        im::color(0.32f, 0.67f, 0.94f, alpha);
+        im::vertex(i * 0.5f, -1.65f, -4.0f);
+        im::vertex(i * 0.5f, -1.65f, 2.0f);
+        im::vertex(-4.0f, -1.65f, i * 0.5f);
+        im::vertex(4.0f, -1.65f, i * 0.5f);
     }
-    glEnd();
+    im::end();
 
     if (cube.visible) {
-        glColor4f(0.0f, 0.0f, 0.0f, 0.30f);
-        glBegin(GL_TRIANGLE_FAN);
-        glVertex3f(cube.position.x, -1.635f, cube.position.z);
+        im::color(0.0f, 0.0f, 0.0f, 0.30f);
+        im::begin(im::Primitive::TriangleFan);
+        im::vertex(cube.position.x, -1.635f, cube.position.z);
         for (int i = 0; i <= 36; ++i) {
             const float angle = i * 2.0f * static_cast<float>(M_PI) / 36.0f;
-            glColor4f(0.0f, 0.0f, 0.0f, i == 36 ? 0.0f : 0.10f);
-            glVertex3f(cube.position.x + std::cos(angle) * cube.scale * 1.35f,
+            im::color(0.0f, 0.0f, 0.0f, i == 36 ? 0.0f : 0.10f);
+            im::vertex(cube.position.x + std::cos(angle) * cube.scale * 1.35f,
                        -1.635f,
                        cube.position.z + std::sin(angle) * cube.scale * 0.82f);
         }
-        glEnd();
+        im::end();
     }
     draw_cube(cube);
     draw_fragments(cube);
@@ -678,16 +655,16 @@ void Renderer::draw_cube(const CubeState &cube) const {
     if (!cube.visible) {
         return;
     }
-    glPushMatrix();
-    glTranslatef(cube.position.x, cube.position.y, cube.position.z);
-    glRotatef(cube.rotation.x, 1.0f, 0.0f, 0.0f);
-    glRotatef(cube.rotation.y, 0.0f, 1.0f, 0.0f);
-    glRotatef(cube.rotation.z, 0.0f, 0.0f, 1.0f);
+    im::push();
+    im::translate(cube.position.x, cube.position.y, cube.position.z);
+    im::rotate(cube.rotation.x, 1.0f, 0.0f, 0.0f);
+    im::rotate(cube.rotation.y, 0.0f, 1.0f, 0.0f);
+    im::rotate(cube.rotation.z, 0.0f, 0.0f, 1.0f);
     solid_cube(cube.scale, 0.94f);
-    glColor4f(0.78f, 0.93f, 1.0f, cube.grabbed ? 1.0f : 0.56f);
+    im::color(0.78f, 0.93f, 1.0f, cube.grabbed ? 1.0f : 0.56f);
     glLineWidth(cube.grabbed ? 3.0f : 1.5f);
     const float h = cube.scale * 1.01f;
-    glBegin(GL_LINES);
+    im::begin(im::Primitive::Lines);
     const std::array<std::array<float, 3>, 8> vertices {{
         {{-h, -h, -h}}, {{h, -h, -h}}, {{h, h, -h}}, {{-h, h, -h}},
         {{-h, -h, h}}, {{h, -h, h}}, {{h, h, h}}, {{-h, h, h}},
@@ -698,22 +675,22 @@ void Renderer::draw_cube(const CubeState &cube) const {
         {{0, 4}}, {{1, 5}}, {{2, 6}}, {{3, 7}},
     }};
     for (const auto &edge : edges) {
-        glVertex3fv(vertices[edge[0]].data());
-        glVertex3fv(vertices[edge[1]].data());
+        im::vertex(vertices[edge[0]].data());
+        im::vertex(vertices[edge[1]].data());
     }
-    glEnd();
-    glPopMatrix();
+    im::end();
+    im::pop();
 }
 
 void Renderer::draw_fragments(const CubeState &cube) const {
     for (const auto &fragment : cube.fragments) {
         const float alpha = std::clamp(fragment.life / 1.8f, 0.0f, 1.0f);
-        glPushMatrix();
-        glTranslatef(fragment.position.x, fragment.position.y, fragment.position.z);
-        glRotatef(fragment.rotation.x, 1.0f, 0.0f, 0.0f);
-        glRotatef(fragment.rotation.y, 0.0f, 1.0f, 0.0f);
+        im::push();
+        im::translate(fragment.position.x, fragment.position.y, fragment.position.z);
+        im::rotate(fragment.rotation.x, 1.0f, 0.0f, 0.0f);
+        im::rotate(fragment.rotation.y, 0.0f, 1.0f, 0.0f);
         solid_cube(fragment.size, alpha);
-        glPopMatrix();
+        im::pop();
     }
 }
 
@@ -735,27 +712,27 @@ void Renderer::draw_hands(const SgGestureFrame &frame) const {
                 continue;
             }
             glLineWidth(tip_index < 2 ? 3.0f : 1.5f);
-            glBegin(GL_LINE_STRIP);
+            im::begin(im::Primitive::LineStrip);
             size_t index = 0;
             for (const auto &point : trail) {
                 const float alpha = 0.02f + 0.30f * static_cast<float>(index + 1) / trail.size();
-                glColor4f(red, green, blue, alpha);
-                glVertex2f(point.x * width_, point.y * height_);
+                im::color(red, green, blue, alpha);
+                im::vertex(point.x * width_, point.y * height_);
                 ++index;
             }
-            glEnd();
+            im::end();
         }
 
         glLineWidth(2.2f);
-        glBegin(GL_LINES);
+        im::begin(im::Primitive::Lines);
         for (const auto &connection : kHandConnections) {
             const auto &a = hand.landmarks[connection[0]].screen;
             const auto &b = hand.landmarks[connection[1]].screen;
-            glColor4f(red, green, blue, 0.78f);
-            glVertex2f(a.x * width_, a.y * height_);
-            glVertex2f(b.x * width_, b.y * height_);
+            im::color(red, green, blue, 0.78f);
+            im::vertex(a.x * width_, a.y * height_);
+            im::vertex(b.x * width_, b.y * height_);
         }
-        glEnd();
+        im::end();
 
         for (int i = 0; i < SG_GESTURE_LANDMARK_COUNT; ++i) {
             const auto &point = hand.landmarks[i].screen;
@@ -764,12 +741,12 @@ void Renderer::draw_hands(const SgGestureFrame &frame) const {
             const float depth = std::clamp(point.z, 0.0f, 1.0f);
             const float shadow_x = x + (x - center_x) * depth * 0.055f;
             const float shadow_y = y + (y - center_y) * depth * 0.055f;
-            glColor4f(red, green, blue, 0.18f);
+            im::color(red, green, blue, 0.18f);
             glLineWidth(1.0f);
-            glBegin(GL_LINES);
-            glVertex2f(x, y);
-            glVertex2f(shadow_x, shadow_y);
-            glEnd();
+            im::begin(im::Primitive::Lines);
+            im::vertex(x, y);
+            im::vertex(shadow_x, shadow_y);
+            im::end();
             ring(shadow_x, shadow_y, 3.0f + depth * 4.0f,
                  red, green, blue, 0.22f);
 
@@ -789,12 +766,12 @@ void Renderer::draw_hands(const SgGestureFrame &frame) const {
         if (hand.pinch_strength > 0.15f) {
             const auto &thumb = hand.landmarks[4].screen;
             const auto &index = hand.landmarks[8].screen;
-            glColor4f(red, green, blue, 0.35f + hand.pinch_strength * 0.65f);
+            im::color(red, green, blue, 0.35f + hand.pinch_strength * 0.65f);
             glLineWidth(2.0f + hand.pinch_strength * 4.0f);
-            glBegin(GL_LINES);
-            glVertex2f(thumb.x * width_, thumb.y * height_);
-            glVertex2f(index.x * width_, index.y * height_);
-            glEnd();
+            im::begin(im::Primitive::Lines);
+            im::vertex(thumb.x * width_, thumb.y * height_);
+            im::vertex(index.x * width_, index.y * height_);
+            im::end();
         }
     }
 
@@ -808,15 +785,14 @@ void Renderer::draw_hands(const SgGestureFrame &frame) const {
                          (thumb.y + index.y) * 0.5f,
                          (thumb.z + index.z) * 0.5f};
         }
-        glColor4f(0.70f, 0.90f, 1.0f, 0.88f);
+        im::color(0.70f, 0.90f, 1.0f, 0.88f);
         glLineWidth(5.0f);
-        glEnable(GL_LINE_STIPPLE);
-        glLineStipple(1, 0xF0F0);
-        glBegin(GL_LINES);
-        glVertex2f(points[0].x * width_, points[0].y * height_);
-        glVertex2f(points[1].x * width_, points[1].y * height_);
-        glEnd();
-        glDisable(GL_LINE_STIPPLE);
+        im::set_dashed(true);
+        im::begin(im::Primitive::Lines);
+        im::vertex(points[0].x * width_, points[0].y * height_);
+        im::vertex(points[1].x * width_, points[1].y * height_);
+        im::end();
+        im::set_dashed(false);
         for (const auto &point : points) {
             circle(point.x * width_, point.y * height_, 18.0f,
                    0.56f, 0.85f, 1.0f, 0.16f);
@@ -1367,23 +1343,22 @@ void Renderer::draw_hud(const RenderState &state) {
                     0,
                     width_,
                     height_,
-                    GL_BGRA,
+                    GL_RGBA,
                     GL_UNSIGNED_BYTE,
                     cairo_image_surface_get_data(hud_surface_));
 }
 
 void Renderer::composite_hud() const {
     begin_overlay(width_, height_);
-    glEnable(GL_TEXTURE_2D);
-    glBindTexture(GL_TEXTURE_2D, hud_texture_);
-    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-    glBegin(GL_QUADS);
-    glTexCoord2f(0.0f, 0.0f); glVertex2f(0.0f, 0.0f);
-    glTexCoord2f(1.0f, 0.0f); glVertex2f(static_cast<float>(width_), 0.0f);
-    glTexCoord2f(1.0f, 1.0f); glVertex2f(static_cast<float>(width_), static_cast<float>(height_));
-    glTexCoord2f(0.0f, 1.0f); glVertex2f(0.0f, static_cast<float>(height_));
-    glEnd();
-    glDisable(GL_TEXTURE_2D);
+    im::use_texture(hud_texture_, im::TextureOrder::Bgra);
+    im::color(1.0f, 1.0f, 1.0f, 1.0f);
+    im::begin(im::Primitive::Quads);
+    im::tex_coord(0.0f, 0.0f); im::vertex(0.0f, 0.0f);
+    im::tex_coord(1.0f, 0.0f); im::vertex(static_cast<float>(width_), 0.0f);
+    im::tex_coord(1.0f, 1.0f); im::vertex(static_cast<float>(width_), static_cast<float>(height_));
+    im::tex_coord(0.0f, 1.0f); im::vertex(0.0f, static_cast<float>(height_));
+    im::end();
+    im::clear_texture();
 }
 
 } // namespace sg::lab

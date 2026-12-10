@@ -19,7 +19,4 @@ if [[ ! -d "$build_dir/meson-private" ]]; then
 fi
 
 meson compile -C "$build_dir"
-if [[ -n "${DISPLAY:-}" && -z "${SDL_VIDEODRIVER:-}" ]]; then
-    export SDL_VIDEODRIVER=x11
-fi
 exec "$build_dir/singularity-gesture-lab" "$@"
