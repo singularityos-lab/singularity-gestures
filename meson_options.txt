@@ -1,0 +1,1 @@
+option('lab', type: 'boolean', value: true, description: 'Build the lab, which shows what the camera sees')

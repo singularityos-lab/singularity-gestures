@@ -26,16 +26,17 @@ endforeach
 
 cc = meson.get_compiler('cpp')
 
-sdl_dep = dependency('sdl2')
-gles_dep = dependency('glesv2')
+lab = get_option('lab')
+sdl_dep = dependency('sdl2', required: lab)
+gles_dep = dependency('glesv2', required: lab)
 gst_dep = dependency('gstreamer-1.0')
 gst_app_dep = dependency('gstreamer-app-1.0')
 gst_video_dep = dependency('gstreamer-video-1.0')
 cairo_dep = dependency('cairo')
 pango_dep = dependency('pangocairo')
-gtk_dep = dependency('sit-1')
 gio_dep = dependency('gio-2.0')
 wayland_dep = dependency('wayland-client')
+wayland_protocols_dep = dependency('wayland-protocols')
 xkbcommon_dep = dependency('xkbcommon')
 threads_dep = dependency('threads')
 dl_dep = cc.find_library('dl')
@@ -70,32 +71,34 @@ gesture_dep = declare_dependency(
   link_with: gesture_core,
 )
 
-executable(
-  'singularity-gesture-lab',
-  files(
-    'src/lab/camera.cpp',
-    'src/lab/camera_device.cpp',
-    'src/lab/immediate.cpp',
-    'src/lab/lab.cpp',
-    'src/lab/main.cpp',
-    'src/lab/renderer.cpp',
-  ),
-  include_directories: inc,
-  cpp_args: runtime_args,
-  dependencies: [
-    gesture_dep,
-    sdl_dep,
-    gles_dep,
-    gio_dep,
-    gst_dep,
-    gst_app_dep,
-    gst_video_dep,
-    cairo_dep,
-    pango_dep,
-    threads_dep,
-  ],
-  install: true,
-)
+if lab
+  executable(
+    'singularity-gesture-lab',
+    files(
+      'src/lab/camera.cpp',
+      'src/lab/camera_device.cpp',
+      'src/lab/immediate.cpp',
+      'src/lab/lab.cpp',
+      'src/lab/main.cpp',
+      'src/lab/renderer.cpp',
+    ),
+    include_directories: inc,
+    cpp_args: runtime_args,
+    dependencies: [
+      gesture_dep,
+      sdl_dep,
+      gles_dep,
+      gio_dep,
+      gst_dep,
+      gst_app_dep,
+      gst_video_dep,
+      cairo_dep,
+      pango_dep,
+      threads_dep,
+    ],
+    install: true,
+  )
+endif
 
 wayland_scanner = find_program('wayland-scanner')
 virtual_pointer_xml = 'protocols/wlr-virtual-pointer-unstable-v1.xml'
@@ -140,6 +143,27 @@ desktop_gesture_h = custom_target(
   command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
 )
 
+wayland_protocols = wayland_protocols_dep.get_variable('pkgdatadir')
+overlay_protocols = []
+foreach protocol, source : {
+  'wlr-layer-shell-unstable-v1': files('protocols/wlr-layer-shell-unstable-v1.xml'),
+  'xdg-output-unstable-v1': wayland_protocols / 'unstable/xdg-output/xdg-output-unstable-v1.xml',
+  'xdg-shell': wayland_protocols / 'stable/xdg-shell/xdg-shell.xml',
+}
+  overlay_protocols += custom_target(
+    protocol + '-protocol.c',
+    input: source,
+    output: protocol + '-protocol.c',
+    command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
+  )
+  overlay_protocols += custom_target(
+    protocol + '-client-protocol.h',
+    input: source,
+    output: protocol + '-client-protocol.h',
+    command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
+  )
+endforeach
+
 executable(
   'singularity-hand-control',
   files(
@@ -149,6 +173,7 @@ executable(
     'src/control/gesture_gate.cpp',
     'src/control/main.cpp',
     'src/control/overlay.cpp',
+    'src/control/screen_overlay.cpp',
     'src/control/screenshot_gate.cpp',
     'src/control/lock_gate.cpp',
     'src/control/toy_controller.cpp',
@@ -157,12 +182,11 @@ executable(
     'src/lab/camera_device.cpp',
   ) + [virtual_pointer_c, virtual_pointer_h,
        virtual_keyboard_c, virtual_keyboard_h,
-       desktop_gesture_c, desktop_gesture_h],
+       desktop_gesture_c, desktop_gesture_h] + overlay_protocols,
   include_directories: inc,
   cpp_args: runtime_args,
   dependencies: [
     gesture_dep,
-    gtk_dep,
     gio_dep,
     wayland_dep,
     xkbcommon_dep,

@@ -4,13 +4,21 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 
-#include <sit/sit.h>
 #include <pango/pangocairo.h>
 
 namespace sg::control {
 
 namespace {
+
+struct Color {
+    double red = 0.0;
+    double green = 0.0;
+    double blue = 0.0;
+    double alpha = 1.0;
+};
 
 constexpr std::array<std::array<int, 2>, 20> bones {{
     {{0, 1}}, {{1, 2}}, {{2, 3}}, {{3, 4}},
@@ -74,7 +82,7 @@ void draw_text(cairo_t *cr,
                double y,
                int size,
                bool bold,
-               const SitRGBA &color,
+               const Color &color,
                double alpha = 1.0) {
     PangoLayout *layout = pango_cairo_create_layout(cr);
     pango_layout_set_text(layout, text.c_str(), -1);
@@ -93,10 +101,10 @@ void draw_text(cairo_t *cr,
 }
 
 struct ShellPalette {
-    SitRGBA surface;
-    SitRGBA text;
-    SitRGBA accent;
-    SitRGBA destructive;
+    Color surface;
+    Color text;
+    Color accent;
+    Color destructive;
 };
 
 GSettings *desktop_settings() {
@@ -117,9 +125,15 @@ GSettings *desktop_settings() {
     return settings;
 }
 
-SitRGBA parse_color(const char *value, const SitRGBA &fallback) {
-    SitRGBA color {};
-    return value && sit_rgba_parse(&color, value) ? color : fallback;
+Color parse_color(const char *value, const Color &fallback) {
+    unsigned int red = 0;
+    unsigned int green = 0;
+    unsigned int blue = 0;
+    if (!value || std::strlen(value) != 7 ||
+        std::sscanf(value, "#%2x%2x%2x", &red, &green, &blue) != 3) {
+        return fallback;
+    }
+    return {red / 255.0, green / 255.0, blue / 255.0, 1.0};
 }
 
 ShellPalette shell_palette() {
@@ -155,12 +169,12 @@ ShellPalette shell_palette() {
     const bool dark = g_strcmp0(mode, "light") != 0;
     g_free(mode);
     palette.surface = dark
-        ? SitRGBA {30.0 / 255.0, 30.0 / 255.0, 30.0 / 255.0, 0.70}
-        : SitRGBA {245.0 / 255.0, 245.0 / 255.0,
+        ? Color {30.0 / 255.0, 30.0 / 255.0, 30.0 / 255.0, 0.70}
+        : Color {245.0 / 255.0, 245.0 / 255.0,
                    245.0 / 255.0, 0.85};
     palette.text = dark
-        ? SitRGBA {1.0, 1.0, 1.0, 1.0}
-        : SitRGBA {26.0 / 255.0, 26.0 / 255.0,
+        ? Color {1.0, 1.0, 1.0, 1.0}
+        : Color {26.0 / 255.0, 26.0 / 255.0,
                    26.0 / 255.0, 1.0};
     palette.destructive = dark
         ? parse_color("#ff3b30", {})
@@ -187,7 +201,7 @@ ShellPalette shell_palette() {
     return palette;
 }
 
-void set_source(cairo_t *cr, const SitRGBA &color, double alpha = 1.0) {
+void set_source(cairo_t *cr, const Color &color, double alpha = 1.0) {
     cairo_set_source_rgba(cr, color.red, color.green, color.blue,
                           color.alpha * alpha);
 }
@@ -199,7 +213,7 @@ void draw_shell_surface(cairo_t *cr,
                         double width,
                         double height,
                         double radius,
-                        const SitRGBA &border) {
+                        const Color &border) {
     rounded_rectangle(cr, x, y, width, height, radius);
     set_source(cr, palette.surface);
     cairo_fill_preserve(cr);
@@ -212,9 +226,8 @@ void draw_shell_surface(cairo_t *cr,
 
 OverlayApplication::OverlayApplication(std::string runtime_dir)
     : runtime_dir_(std::move(runtime_dir)) {
-    application_ = sit_application_new(
-        "dev.sinty.HandControl",
-        static_cast<GApplicationFlags>(G_APPLICATION_HANDLES_COMMAND_LINE));
+    application_ = g_application_new(
+        "dev.sinty.HandControl", G_APPLICATION_HANDLES_COMMAND_LINE);
     g_signal_connect(application_, "activate",
                      G_CALLBACK(on_activate), this);
     g_signal_connect(application_, "command-line",
@@ -231,40 +244,37 @@ OverlayApplication::~OverlayApplication() {
     if (show_timeout_) {
         g_source_remove(show_timeout_);
     }
-    if (monitor_handler_) {
-        SitDisplay *display = sit_display_get_default();
-        if (display) {
-            GListModel *monitors = sit_display_get_monitors(display);
-            g_signal_handler_disconnect(monitors, monitor_handler_);
-        }
-    }
     controller_.reset();
-    destroy_windows();
+    overlay_.reset();
     g_clear_object(&application_);
 }
 
 int OverlayApplication::run(int argc, char **argv) {
-    return g_application_run(G_APPLICATION(application_), argc, argv);
+    return g_application_run(application_, argc, argv);
 }
 
 void OverlayApplication::activate() {
     if (controller_) {
         return;
     }
-    create_windows();
+    overlay_ = std::make_unique<ScreenOverlay>(
+        [this](const Rectangle &screen, cairo_t *cr) { draw(screen, cr); },
+        [this] { screens_changed(); },
+        [this] { g_application_quit(application_); });
+    if (!overlay_->open()) {
+        g_printerr("singularity-hand-control: the compositor has no overlay surfaces\n");
+        overlay_.reset();
+        return;
+    }
+    g_application_hold(application_);
+    desktop_ = overlay_->desktop();
     controller_ = std::make_unique<HandController>(runtime_dir_);
     std::string error;
     if (!controller_->start(desktop_.width, desktop_.height, error)) {
         startup_error_ = std::move(error);
     }
     tick_source_ = g_timeout_add(16, on_tick, this);
-
-    SitDisplay *display = sit_display_get_default();
-    if (display) {
-        GListModel *monitors = sit_display_get_monitors(display);
-        monitor_handler_ = g_signal_connect(monitors, "items-changed",
-                                            G_CALLBACK(on_monitors_changed), this);
-    }
+    overlay_->show();
 }
 
 int OverlayApplication::command_line(
@@ -288,87 +298,22 @@ int OverlayApplication::command_line(
         return 2;
     }
     if (quit) {
-        g_application_quit(G_APPLICATION(application_));
+        g_application_quit(application_);
         return 0;
     }
-    g_application_activate(G_APPLICATION(application_));
+    g_application_activate(application_);
     if (calibrate) {
         reset_calibration();
     }
     return 0;
 }
 
-void OverlayApplication::create_windows() {
-    destroy_windows();
-    desktop_ = {0, 0, 1, 1};
-    SitDisplay *display = sit_display_get_default();
-    if (!display) {
-        return;
+void OverlayApplication::screens_changed() {
+    const Rectangle before = desktop_;
+    desktop_ = overlay_->desktop();
+    if (before.width != desktop_.width || before.height != desktop_.height) {
+        reset_calibration();
     }
-    GListModel *monitors = sit_display_get_monitors(display);
-    const guint count = g_list_model_get_n_items(monitors);
-    bool first = true;
-    for (guint i = 0; i < count; ++i) {
-        SitMonitor *monitor = SIT_MONITOR(g_list_model_get_item(monitors, i));
-        SitRectangle geometry {};
-        sit_monitor_get_geometry(monitor, &geometry);
-        if (first) {
-            desktop_ = geometry;
-            first = false;
-        } else {
-            const int left = std::min(desktop_.x, geometry.x);
-            const int top = std::min(desktop_.y, geometry.y);
-            const int right = std::max(desktop_.x + desktop_.width,
-                                       geometry.x + geometry.width);
-            const int bottom = std::max(desktop_.y + desktop_.height,
-                                        geometry.y + geometry.height);
-            desktop_ = {left, top, right - left, bottom - top};
-        }
-
-        auto item = std::make_unique<OverlayWindow>();
-        item->owner = this;
-        item->monitor = geometry;
-        item->window = SIT_WINDOW(sit_application_window_new(application_));
-        sit_window_set_decorated(item->window, false);
-        sit_widget_add_css_class(SIT_WIDGET(item->window), "hand-control-overlay");
-        sit_layer_init_for_window(item->window);
-        sit_layer_set_namespace(item->window, "singularity-hand-control");
-        sit_layer_set_layer(item->window, SIT_LAYER_SHELL_LAYER_OVERLAY);
-        sit_layer_set_monitor(item->window, monitor);
-        sit_layer_set_exclusive_zone(item->window, -1);
-        sit_layer_set_keyboard_mode(item->window,
-                                    SIT_LAYER_SHELL_KEYBOARD_MODE_NONE);
-        for (int edge = 0; edge < SIT_LAYER_SHELL_EDGE_ENTRY_NUMBER; ++edge) {
-            sit_layer_set_anchor(item->window,
-                static_cast<SitLayerShellEdge>(edge), true);
-        }
-        item->area = sit_drawing_area_new();
-        sit_widget_set_hexpand(item->area, true);
-        sit_widget_set_vexpand(item->area, true);
-        sit_drawing_area_set_draw_func(SIT_DRAWING_AREA(item->area),
-                                       on_draw, item.get(), nullptr);
-        sit_window_set_child(item->window, item->area);
-        g_signal_connect(item->window, "realize",
-                         G_CALLBACK(on_realize), item.get());
-        sit_window_present(item->window);
-        windows_.push_back(std::move(item));
-        g_object_unref(monitor);
-    }
-
-    SitCssProvider *provider = sit_css_provider_new();
-    sit_css_provider_load_from_string(
-        provider, ".hand-control-overlay { background: transparent; }");
-    sit_style_context_add_provider_for_display(
-        display, SIT_STYLE_PROVIDER(provider),
-        SIT_STYLE_PROVIDER_PRIORITY_APPLICATION);
-    g_object_unref(provider);
-}
-
-void OverlayApplication::destroy_windows() {
-    for (auto &item : windows_) {
-        sit_window_destroy(item->window);
-    }
-    windows_.clear();
 }
 
 void OverlayApplication::reset_calibration() {
@@ -388,8 +333,8 @@ void OverlayApplication::tick() {
         update_toy(state, now_ms);
         schedule_screenshot(state);
     }
-    for (const auto &item : windows_) {
-        sit_widget_queue_draw(item->area);
+    if (overlay_) {
+        overlay_->redraw();
     }
 }
 
@@ -411,9 +356,7 @@ void OverlayApplication::schedule_screenshot(
     pending_height_ = std::max(1,
         static_cast<int>((bottom - top) * desktop_.height));
 
-    for (const auto &item : windows_) {
-        sit_widget_set_visible(SIT_WIDGET(item->window), false);
-    }
+    overlay_->hide();
     if (capture_timeout_) {
         g_source_remove(capture_timeout_);
     }
@@ -451,12 +394,6 @@ void OverlayApplication::capture_screenshot() {
     show_timeout_ = g_timeout_add(650, on_show_timeout, this);
 }
 
-void OverlayApplication::show_overlays() {
-    for (const auto &item : windows_) {
-        sit_window_present(item->window);
-    }
-}
-
 void OverlayApplication::update_toy(const ControllerSnapshot &state,
                                     int64_t now_ms) {
     ToyFrame frame;
@@ -479,19 +416,16 @@ void OverlayApplication::update_toy(const ControllerSnapshot &state,
     toy_.update(frame, now_ms, desktop_.width, desktop_.height);
 }
 
-void OverlayApplication::draw(OverlayWindow &window,
-                              cairo_t *cr,
-                              int,
-                              int) {
+void OverlayApplication::draw(const Rectangle &screen, cairo_t *cr) {
     if (!controller_) {
         return;
     }
     const auto state = controller_->snapshot();
     const ShellPalette palette = shell_palette();
-    const auto point = [this, &window](const SgVec3 &value) {
+    const auto point = [this, &screen](const SgVec3 &value) {
         return std::array<double, 2> {
-            desktop_.x + value.x * desktop_.width - window.monitor.x,
-            desktop_.y + value.y * desktop_.height - window.monitor.y,
+            desktop_.x + value.x * desktop_.width - screen.x,
+            desktop_.y + value.y * desktop_.height - screen.y,
         };
     };
 
@@ -626,8 +560,8 @@ void OverlayApplication::draw(OverlayWindow &window,
         SgVec3 ball {toy.x, toy.y, 0.0f};
         const auto p = point(ball);
         const double margin = toy.radius + 4.0;
-        if (p[0] > -margin && p[0] < window.monitor.width + margin &&
-            p[1] > -margin && p[1] < window.monitor.height + margin) {
+        if (p[0] > -margin && p[0] < screen.width + margin &&
+            p[1] > -margin && p[1] < screen.height + margin) {
             cairo_arc(cr, p[0], p[1], toy.radius, 0.0, M_PI * 2.0);
             cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.98);
             cairo_fill_preserve(cr);
@@ -638,8 +572,8 @@ void OverlayApplication::draw(OverlayWindow &window,
     }
 
     if (state.camera_failed) {
-        const double card_width = std::min(500.0, window.monitor.width - 48.0);
-        const double card_x = (window.monitor.width - card_width) * 0.5;
+        const double card_width = std::min(500.0, screen.width - 48.0);
+        const double card_x = (screen.width - card_width) * 0.5;
         draw_shell_surface(cr, palette, card_x, 34.0,
                            card_width, 84.0, 16.0, palette.text);
         draw_text(cr, "The camera is not available",
@@ -654,9 +588,9 @@ void OverlayApplication::draw(OverlayWindow &window,
         }
         const auto target_point = point(target);
         const bool target_here = target_point[0] >= 0.0 &&
-            target_point[0] <= window.monitor.width &&
+            target_point[0] <= screen.width &&
             target_point[1] >= 0.0 &&
-            target_point[1] <= window.monitor.height;
+            target_point[1] <= screen.height;
         if (target_here) {
             const double pulse = 4.0 +
                 std::sin(monotonic_ms() / 180.0) * 3.0;
@@ -670,12 +604,12 @@ void OverlayApplication::draw(OverlayWindow &window,
             cairo_fill(cr);
 
             const double card_width = std::min(500.0,
-                window.monitor.width - 48.0);
+                screen.width - 48.0);
             const double card_x = std::clamp(
                 target_point[0] - card_width * 0.5,
-                24.0, window.monitor.width - card_width - 24.0);
-            const double card_y = target_point[1] < window.monitor.height * 0.45
-                ? window.monitor.height - 154.0 : 34.0;
+                24.0, screen.width - card_width - 24.0);
+            const double card_y = target_point[1] < screen.height * 0.45
+                ? screen.height - 154.0 : 34.0;
             draw_shell_surface(cr, palette, card_x, card_y,
                                card_width, 120.0, 16.0, palette.text);
             draw_text(cr, state.calibration.title,
@@ -697,11 +631,11 @@ void OverlayApplication::draw(OverlayWindow &window,
         SgVec3 center {0.5f, 0.5f, 0.0f};
         const auto p = point(center);
         const bool center_here = p[0] >= 0.0 &&
-            p[0] <= window.monitor.width &&
-            p[1] >= 0.0 && p[1] <= window.monitor.height;
+            p[0] <= screen.width &&
+            p[1] >= 0.0 && p[1] <= screen.height;
         if (center_here) {
             const double card_width = std::min(
-                1080.0, window.monitor.width - 48.0);
+                1080.0, screen.width - 48.0);
             constexpr double card_height = 486.0;
             const double card_x = p[0] - card_width * 0.5;
             const double card_y = p[1] - card_height * 0.5;
@@ -758,8 +692,8 @@ void OverlayApplication::draw(OverlayWindow &window,
         }
     } else if (state.frame.hand_count > 0) {
         const auto anchor = point(state.frame.hands[0].landmarks[0].screen);
-        if (anchor[0] > -180.0 && anchor[0] < window.monitor.width + 180.0 &&
-            anchor[1] > -80.0 && anchor[1] < window.monitor.height + 80.0) {
+        if (anchor[0] > -180.0 && anchor[0] < screen.width + 180.0 &&
+            anchor[1] > -80.0 && anchor[1] < screen.height + 80.0) {
             const std::string label = hand_action_name(state.action);
             constexpr double action_width = 230.0;
             draw_shell_surface(cr, palette,
@@ -784,8 +718,8 @@ void OverlayApplication::draw(OverlayWindow &window,
         !state.guide_visible) {
         SgVec3 top_center {0.5f, 0.035f, 0.0f};
         const auto p = point(top_center);
-        if (p[0] >= 0.0 && p[0] <= window.monitor.width &&
-            p[1] >= 0.0 && p[1] <= window.monitor.height) {
+        if (p[0] >= 0.0 && p[0] <= screen.width &&
+            p[1] >= 0.0 && p[1] <= screen.height) {
             draw_shell_surface(cr, palette, p[0] - 270.0, p[1] - 18.0,
                                540.0, 48.0, 24.0, palette.text);
             draw_text(cr,
@@ -798,8 +732,8 @@ void OverlayApplication::draw(OverlayWindow &window,
     if (state.pause_progress > 0.0f && !state.guide_visible) {
         SgVec3 center {0.5f, 0.075f, 0.0f};
         const auto p = point(center);
-        if (p[0] >= 0.0 && p[0] <= window.monitor.width &&
-            p[1] >= 0.0 && p[1] <= window.monitor.height) {
+        if (p[0] >= 0.0 && p[0] <= screen.width &&
+            p[1] >= 0.0 && p[1] <= screen.height) {
             draw_shell_surface(cr, palette, p[0] - 170.0, p[1] - 20.0,
                                340.0, 48.0, 24.0, palette.text);
             rounded_rectangle(cr, p[0] - 148.0, p[1] + 14.0,
@@ -853,34 +787,8 @@ gboolean OverlayApplication::on_capture_timeout(void *data) {
 gboolean OverlayApplication::on_show_timeout(void *data) {
     auto *self = static_cast<OverlayApplication *>(data);
     self->show_timeout_ = 0;
-    self->show_overlays();
+    self->overlay_->show();
     return G_SOURCE_REMOVE;
-}
-
-void OverlayApplication::on_monitors_changed(
-    GListModel *, guint, guint, guint, void *data) {
-    auto *self = static_cast<OverlayApplication *>(data);
-    self->create_windows();
-    if (self->controller_) {
-        self->reset_calibration();
-    }
-}
-
-void OverlayApplication::on_draw(
-    SitDrawingArea *, cairo_t *cr, int width, int height, void *data) {
-    auto *window = static_cast<OverlayWindow *>(data);
-    window->owner->draw(*window, cr, width, height);
-}
-
-void OverlayApplication::on_realize(SitWidget *widget, void *) {
-    SitNative *native = sit_widget_get_native(widget);
-    if (!native) {
-        return;
-    }
-    SitSurface *surface = sit_native_get_surface(native);
-    cairo_region_t *empty = cairo_region_create();
-    sit_surface_set_input_region(surface, empty);
-    cairo_region_destroy(empty);
 }
 
 } // namespace sg::control

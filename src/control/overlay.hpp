@@ -2,11 +2,12 @@
 
 #include <memory>
 #include <string>
-#include <vector>
 
-#include <sit/sit.h>
+#include <cairo.h>
+#include <gio/gio.h>
 
 #include "control/hand_controller.hpp"
+#include "control/screen_overlay.hpp"
 #include "control/toy_controller.hpp"
 
 namespace sg::control {
@@ -19,22 +20,14 @@ public:
     int run(int argc, char **argv);
 
 private:
-    struct OverlayWindow {
-        OverlayApplication *owner = nullptr;
-        SitWindow *window = nullptr;
-        SitWidget *area = nullptr;
-        SitRectangle monitor {};
-    };
-
     std::string runtime_dir_;
-    SitApplication *application_ = nullptr;
+    GApplication *application_ = nullptr;
     std::unique_ptr<HandController> controller_;
-    std::vector<std::unique_ptr<OverlayWindow>> windows_;
-    SitRectangle desktop_ {};
+    std::unique_ptr<ScreenOverlay> overlay_;
+    Rectangle desktop_ {};
     guint tick_source_ = 0;
     guint capture_timeout_ = 0;
     guint show_timeout_ = 0;
-    gulong monitor_handler_ = 0;
     uint64_t screenshot_serial_ = 0;
     bool pending_fullscreen_ = false;
     int pending_x_ = 0;
@@ -46,15 +39,13 @@ private:
 
     void activate();
     int command_line(GApplicationCommandLine *command_line);
-    void create_windows();
-    void destroy_windows();
+    void screens_changed();
     void reset_calibration();
     void tick();
     void update_toy(const ControllerSnapshot &state, int64_t now_ms);
     void schedule_screenshot(const ControllerSnapshot &state);
     void capture_screenshot();
-    void show_overlays();
-    void draw(OverlayWindow &window, cairo_t *cr, int width, int height);
+    void draw(const Rectangle &screen, cairo_t *cr);
 
     static void on_activate(GApplication *application, void *data);
     static int on_command_line(GApplication *application,
@@ -63,17 +54,6 @@ private:
     static gboolean on_tick(void *data);
     static gboolean on_capture_timeout(void *data);
     static gboolean on_show_timeout(void *data);
-    static void on_monitors_changed(GListModel *model,
-                                    guint position,
-                                    guint removed,
-                                    guint added,
-                                    void *data);
-    static void on_draw(SitDrawingArea *area,
-                        cairo_t *cr,
-                        int width,
-                        int height,
-                        void *data);
-    static void on_realize(SitWidget *widget, void *data);
 };
 
 } // namespace sg::control
