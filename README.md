@@ -15,7 +15,7 @@ and the `singularity-gesture-lab` calibration client.
 
 - Meson >= 1.2 and a C++20 compiler
 - SDL2 with OpenGL ES 2, GStreamer, Cairo and Pango for the calibration client
-- GTK4, gtk4-layer-shell, Wayland and xkbcommon for desktop control
+- Wayland, Cairo and Pango for the desktop overlay, and xkbcommon for its keys
 
 The tracking runtime is downloaded separately and kept outside Git. It uses
 [MediaPipe](https://github.com/google-ai-edge/mediapipe),
