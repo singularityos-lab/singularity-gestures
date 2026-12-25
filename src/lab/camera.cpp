@@ -29,12 +29,22 @@ Camera::~Camera() {
 
 bool Camera::start(const std::string &device, int width, int height) {
     stop();
+    {
+        std::lock_guard lock(frame_mutex_);
+        error_ = device.empty() ? "No camera found" : "";
+    }
+    if (device.empty()) {
+        return false;
+    }
+    const std::string size = "width=" + std::to_string(width) +
+        ",height=" + std::to_string(height);
     const std::string pipeline_description =
         "v4l2src device=" + device +
+        " ! capsfilter caps=\"image/jpeg," + size + ",framerate=30/1;"
+        "video/x-raw," + size + ",framerate=30/1;image/jpeg;video/x-raw\""
         " ! decodebin ! videoconvert ! videoflip method=horizontal-flip"
-        " ! videoscale ! video/x-raw,format=RGB,width=" +
-        std::to_string(width) + ",height=" + std::to_string(height) +
-        ",framerate=30/1,pixel-aspect-ratio=1/1"
+        " ! videoscale ! video/x-raw,format=RGB," + size +
+        ",pixel-aspect-ratio=1/1"
         " ! appsink name=gesture_sink max-buffers=1 drop=true sync=false";
 
     GError *parse_error = nullptr;
@@ -52,10 +62,18 @@ bool Camera::start(const std::string &device, int width, int height) {
         &Camera::on_sample);
     gst_app_sink_set_callbacks(sink_, &callbacks, this, nullptr);
 
+    GstBus *bus = gst_element_get_bus(pipeline_);
+    gst_bus_set_sync_handler(bus, reinterpret_cast<GstBusSyncHandler>(&Camera::on_message),
+                             this, nullptr);
+    gst_object_unref(bus);
+
     const auto state = gst_element_set_state(pipeline_, GST_STATE_PLAYING);
     if (state == GST_STATE_CHANGE_FAILURE) {
-        error_ = "Camera could not enter the playing state";
         stop();
+        std::lock_guard lock(frame_mutex_);
+        if (error_.empty()) {
+            error_ = "Camera could not enter the playing state";
+        }
         return false;
     }
     return true;
@@ -82,8 +100,24 @@ std::shared_ptr<const CameraFrame> Camera::latest() const {
     return frame_;
 }
 
-const std::string &Camera::error() const {
+std::string Camera::error() const {
+    std::lock_guard lock(frame_mutex_);
     return error_;
+}
+
+int Camera::on_message(GstBus *, GstMessage *message, void *data) {
+    if (GST_MESSAGE_TYPE(message) == GST_MESSAGE_ERROR) {
+        auto *camera = static_cast<Camera *>(data);
+        GError *failure = nullptr;
+        gst_message_parse_error(message, &failure, nullptr);
+        std::lock_guard lock(camera->frame_mutex_);
+        if (camera->error_.empty()) {
+            camera->error_ = failure ? failure->message : "The camera stopped";
+        }
+        g_clear_error(&failure);
+    }
+    gst_message_unref(message);
+    return GST_BUS_DROP;
 }
 
 int Camera::on_sample(GstAppSink *sink, void *data) {

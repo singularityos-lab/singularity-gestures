@@ -74,6 +74,7 @@ executable(
   'singularity-gesture-lab',
   files(
     'src/lab/camera.cpp',
+    'src/lab/camera_device.cpp',
     'src/lab/immediate.cpp',
     'src/lab/lab.cpp',
     'src/lab/main.cpp',
@@ -85,6 +86,7 @@ executable(
     gesture_dep,
     sdl_dep,
     gles_dep,
+    gio_dep,
     gst_dep,
     gst_app_dep,
     gst_video_dep,
@@ -152,6 +154,7 @@ executable(
     'src/control/toy_controller.cpp',
     'src/control/virtual_pointer.cpp',
     'src/lab/camera.cpp',
+    'src/lab/camera_device.cpp',
   ) + [virtual_pointer_c, virtual_pointer_h,
        virtual_keyboard_c, virtual_keyboard_h,
        desktop_gesture_c, desktop_gesture_h],
@@ -275,6 +278,15 @@ test_runtime_paths = executable(
 )
 
 test('runtime-paths', test_runtime_paths)
+
+test_camera_device = executable(
+  'test-camera-device',
+  files('tests/test_camera_device.cpp', 'src/lab/camera_device.cpp'),
+  include_directories: inc,
+  dependencies: gio_dep,
+  install: false,
+)
+test('camera-device', test_camera_device)
 
 test_gaze = executable(
   'test-gaze',

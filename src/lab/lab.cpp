@@ -10,6 +10,7 @@
 #include <SDL.h>
 
 #include "core/gesture_math.hpp"
+#include "lab/camera_device.hpp"
 #include "lab/renderer.hpp"
 
 namespace sg::lab {
@@ -282,8 +283,7 @@ bool Lab::initialize() {
         SDL_Log("Gaze engine initialization failed: %s", error);
         return false;
     }
-    // FIXME: Let the lab choose a camera before starting capture.
-    if (!camera_.start("/dev/video0", 1280, 720)) {
+    if (!camera_.start(preferred_camera(), 1280, 720)) {
         SDL_Log("Camera initialization failed: %s", camera_.error().c_str());
         return false;
     }

@@ -1,8 +1,10 @@
 #include "control/hand_controller.hpp"
+#include "lab/camera_device.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 
@@ -121,12 +123,7 @@ bool HandController::start(int screen_width,
         return false;
     }
 
-    // FIXME: Read the camera device from Desktop settings.
-    if (!camera_.start("/dev/video0", 1280, 720)) {
-        error = camera_.error();
-        engine_.reset();
-        return false;
-    }
+    camera_.start(sg::lab::preferred_camera(), 1280, 720);
 
     std::string pointer_error;
     const bool pointer_available = pointer_.connect(pointer_error);
@@ -168,6 +165,12 @@ void HandController::inference_loop() {
     while (running_) {
         const auto camera_frame = camera_.latest();
         if (!camera_frame || camera_frame->sequence == last_camera_sequence) {
+            const std::string failure = camera_.error();
+            if (!failure.empty()) {
+                restart_camera(failure);
+                last_camera_sequence = 0;
+                continue;
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(3));
             continue;
         }
@@ -190,12 +193,30 @@ void HandController::inference_loop() {
         std::lock_guard lock(mutex_);
         if (ok) {
             snapshot_.frame = frame;
+            snapshot_.camera_failed = false;
             if (snapshot_.status != "Camera ready") {
                 snapshot_.status = "Camera ready";
             }
         } else {
             snapshot_.status = error;
         }
+    }
+}
+
+void HandController::restart_camera(const std::string &failure) {
+    {
+        std::lock_guard lock(mutex_);
+        if (snapshot_.status != failure) {
+            std::fprintf(stderr, "Camera: %s\n", failure.c_str());
+        }
+        snapshot_.status = failure;
+        snapshot_.camera_failed = true;
+    }
+    for (int i = 0; running_ && i < 20; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    if (running_) {
+        camera_.start(sg::lab::preferred_camera(), 1280, 720);
     }
 }
 

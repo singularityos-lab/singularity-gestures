@@ -273,11 +273,20 @@ int OverlayApplication::command_line(
     gchar **argv = g_application_command_line_get_arguments(command_line, &argc);
     bool calibrate = false;
     bool quit = false;
+    bool unknown = false;
     for (int i = 1; i < argc; ++i) {
-        calibrate = calibrate || g_strcmp0(argv[i], "--calibrate") == 0;
-        quit = quit || g_strcmp0(argv[i], "--quit") == 0;
+        const bool start = g_strcmp0(argv[i], "--calibrate") == 0;
+        const bool stop = g_strcmp0(argv[i], "--quit") == 0;
+        calibrate = calibrate || start;
+        quit = quit || stop;
+        unknown = unknown || !(start || stop);
     }
     g_strfreev(argv);
+    if (unknown) {
+        g_application_command_line_printerr(command_line,
+            "usage: singularity-hand-control [--calibrate | --quit]\n");
+        return 2;
+    }
     if (quit) {
         g_application_quit(G_APPLICATION(application_));
         return 0;
@@ -628,7 +637,16 @@ void OverlayApplication::draw(OverlayWindow &window,
         }
     }
 
-    if (!state.calibrated) {
+    if (state.camera_failed) {
+        const double card_width = std::min(500.0, window.monitor.width - 48.0);
+        const double card_x = (window.monitor.width - card_width) * 0.5;
+        draw_shell_surface(cr, palette, card_x, 34.0,
+                           card_width, 84.0, 16.0, palette.text);
+        draw_text(cr, "The camera is not available",
+                  card_x + 24.0, 52.0, 18, true, palette.text);
+        draw_text(cr, state.status, card_x + 24.0, 84.0, 13, false,
+                  palette.text, 0.72);
+    } else if (!state.calibrated) {
         SgVec3 target {state.calibration.target_x,
                        state.calibration.target_y, 0.0f};
         if (state.calibration.phase != CalibrationPhase::Screen) {

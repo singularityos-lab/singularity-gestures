@@ -90,6 +90,7 @@ struct ControllerSnapshot {
     float lock_by = 0.0f;
     bool guide_visible = false;
     std::string status;
+    bool camera_failed = false;
 };
 
 class HandController {
@@ -163,6 +164,7 @@ private:
     }};
 
     void inference_loop();
+    void restart_camera(const std::string &failure);
     void update_calibration(const SgGestureFrame &frame, int64_t now_ms);
     void finish_calibration();
     void update_input(const SgGestureFrame &frame, int64_t now_ms);

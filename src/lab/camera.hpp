@@ -10,6 +10,8 @@
 typedef struct _GstElement GstElement;
 typedef struct _GstAppSink GstAppSink;
 typedef struct _GstSample GstSample;
+typedef struct _GstBus GstBus;
+typedef struct _GstMessage GstMessage;
 
 namespace sg::lab {
 
@@ -33,7 +35,7 @@ public:
     bool start(const std::string &device, int width, int height);
     void stop();
     std::shared_ptr<const CameraFrame> latest() const;
-    const std::string &error() const;
+    std::string error() const;
 
 private:
     GstElement *pipeline_ = nullptr;
@@ -44,6 +46,7 @@ private:
     std::string error_;
 
     static int on_sample(GstAppSink *sink, void *data);
+    static int on_message(GstBus *bus, GstMessage *message, void *data);
     int copy_sample(GstSample *sample);
 };
 
