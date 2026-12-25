@@ -284,7 +284,7 @@ int OverlayApplication::command_line(
     g_strfreev(argv);
     if (unknown) {
         g_application_command_line_printerr(command_line,
-            "usage: singularity-hand-control [--calibrate | --quit]\n");
+            "usage: singularity-hand-control [--calibrate | --cameras | --quit]\n");
         return 2;
     }
     if (quit) {
