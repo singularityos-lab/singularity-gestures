@@ -1,10 +1,10 @@
-# Singularity Gestures
+# Sinty Gestures
 
 > [!IMPORTANT]
 > Report bugs and request features in the
-> [Singularity Desktop tracker](https://github.com/singularityos-lab/singularity-desktop/issues/new/choose).
+> [Sinty Desktop tracker](https://github.com/singularityos-lab/singularity-desktop/issues/new/choose).
 
-Native hand and gaze tracking for the Singularity Desktop Environment. Camera
+Native hand and gaze tracking for the Sinty Desktop Environment. Camera
 frames are processed locally and kept in memory. Only numeric calibration data
 is saved.
 
@@ -40,7 +40,7 @@ Run the calibration client:
 ./run.sh
 ```
 
-Run the desktop controller inside Singularity Desktop:
+Run the desktop controller inside Sinty Desktop:
 
 ```sh
 ./run-control.sh
